@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Olist Seller Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">Olist Seller Dashboard</a>
+    <nav><a href="sales.html">Sales</a><a href="delivery.html">Delivery &amp; reviews</a></nav>
+  </header>
+  <main>
+    <p class="muted" id="status">Checking the database…</p>
+    <div class="cards">
+      <div class="card">
+        <h2>Sales overview</h2>
+        <p>Sales by product category and by customer state.</p>
+        <a class="button" href="sales.html">Open</a>
+      </div>
+      <div class="card">
+        <h2>Delivery &amp; reviews</h2>
+        <p>Do late deliveries get low review scores?</p>
+        <a class="button" href="delivery.html">Open</a>
+      </div>
+    </div>
+  </main>
+  <script>
+    // Ask the server whether the database answers, and show the total number of orders.
+    fetch('/api/health').then(r => r.json()).then(d => {
+      document.getElementById('status').textContent = d.ok
+        ? `Connected: ${d.orders.toLocaleString()} orders in the database.`
+        : d.error;
+    });
+  </script>
+</body>
+</html>

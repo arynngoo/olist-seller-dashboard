@@ -13,8 +13,274 @@
   </header>
   <main>
     <h1>Delivery &amp; reviews</h1>
-    <!-- Feature 2 goes here: late deliveries vs. low review scores, plus the save feature. -->
-    <p class="muted">Coming soon.</p>
+    <p class="muted">Delivered orders are late when the delivery timestamp is later than the estimate.
+      An order's review score is the average of its reviews; a score of 2 or less is low.</p>
+
+    <h2>On-time vs. late</h2>
+    <div class="cards" id="summary"><p class="muted">Loading summary…</p></div>
+    <p id="notice" class="muted" role="status" aria-live="polite"></p>
+
+    <section class="card">
+      <h2>Late orders</h2>
+      <div class="filters">
+        <div><input id="lowReviewOnly" type="checkbox"><label for="lowReviewOnly">Low reviews only</label></div>
+        <div><input id="flaggedOnly" type="checkbox"><label for="flaggedOnly">Saved only</label></div>
+      </div>
+      <div class="scroll"><table id="lateOrders"></table></div>
+    </section>
+
+    <section class="card" style="margin-top: 20px">
+      <h2>Saved watchlist</h2>
+      <p class="muted">Change a flag between watching and resolved, update its note, or remove it.</p>
+      <div class="scroll"><table id="watchlist"></table></div>
+    </section>
   </main>
+
+  <script src="format.js"></script>
+  <script>
+    const summaryBox = document.getElementById('summary');
+    const lateTable = document.getElementById('lateOrders');
+    const watchlistTable = document.getElementById('watchlist');
+    const notice = document.getElementById('notice');
+    const lowReviewOnly = document.getElementById('lowReviewOnly');
+    const flaggedOnly = document.getElementById('flaggedOnly');
+
+    async function api(url, options) {
+      const response = await fetch(url, options);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'The request failed.');
+      return data;
+    }
+
+    function numberTile(label, value) {
+      const box = document.createElement('div');
+      box.className = 'tile';
+      const title = document.createElement('div');
+      title.className = 'tile-label';
+      title.textContent = label;
+      const number = document.createElement('div');
+      number.className = 'tile-value';
+      number.textContent = value;
+      box.append(title, number);
+      return box;
+    }
+
+    function cell(row, value) {
+      const td = row.insertCell();
+      td.textContent = value == null ? '–' : String(value);
+      return td;
+    }
+
+    function button(label, onClick) {
+      const result = document.createElement('button');
+      result.type = 'button';
+      result.textContent = label;
+      result.onclick = onClick;
+      return result;
+    }
+
+    function textInput(value, placeholder) {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.maxLength = 300;
+      input.value = value || '';
+      input.placeholder = placeholder;
+      input.setAttribute('aria-label', placeholder);
+      return input;
+    }
+
+    function renderSummary(rows) {
+      summaryBox.replaceChildren();
+      const groups = new Map(rows.map(row => [row.delivery_group, row]));
+      ['On-time', 'Late'].forEach(group => {
+        const row = groups.get(group);
+        const card = document.createElement('section');
+        card.className = 'card';
+        const heading = document.createElement('h2');
+        heading.textContent = group;
+        const tiles = document.createElement('div');
+        tiles.className = 'tiles';
+        const avg = row && row.avg_review_score != null
+          ? Number(row.avg_review_score).toFixed(2)
+          : '–';
+        const percent = row && row.low_review_percent != null
+          ? `${Number(row.low_review_percent).toFixed(1)}%`
+          : '–';
+        tiles.append(
+          numberTile('Orders', count(row && row.order_count)),
+          numberTile('Reviewed orders', count(row && row.reviewed_order_count)),
+          numberTile('Avg review score', avg),
+          numberTile('Low-review orders', count(row && row.low_review_count)),
+          numberTile('Low-review % of reviewed', percent)
+        );
+        card.append(heading, tiles);
+        summaryBox.append(card);
+      });
+    }
+
+    async function loadSummary() {
+      renderSummary(await api('/api/delivery/summary'));
+    }
+
+    async function loadLateOrders() {
+      const params = new URLSearchParams({
+        lowReview: String(lowReviewOnly.checked),
+        flaggedOnly: String(flaggedOnly.checked)
+      });
+      const rows = await api('/api/delivery/late-orders?' + params);
+      lateTable.replaceChildren();
+      const header = lateTable.insertRow();
+      ['Order', 'Delay days', 'Avg review', 'Low review', 'Saved status', 'Note', 'Action']
+        .forEach(label => {
+          const th = document.createElement('th');
+          th.textContent = label;
+          header.append(th);
+        });
+      if (!rows.length) {
+        const empty = lateTable.insertRow().insertCell();
+        empty.colSpan = 7;
+        empty.className = 'muted';
+        empty.textContent = 'No late orders match these filters.';
+        return;
+      }
+
+      rows.forEach(order => {
+        const row = lateTable.insertRow();
+        cell(row, order.order_id);
+        cell(row, count(order.delay_days));
+        cell(row, order.review_score == null ? 'No review' : Number(order.review_score).toFixed(2));
+        cell(row, order.low_review ? 'Yes' : 'No');
+        cell(row, order.flag_status || 'Not saved');
+        const noteCell = row.insertCell();
+        const note = textInput(order.note, 'Add a note');
+        noteCell.append(note);
+        const actionCell = row.insertCell();
+        const saveFlag = button('Flag / Save', async () => {
+          saveFlag.disabled = true;
+          try {
+            await api('/api/delivery/flags', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                orderId: order.order_id,
+                status: order.flag_status || 'watching',
+                note: note.value
+              })
+            });
+            notice.textContent = 'Watchlist entry saved.';
+            await Promise.all([loadLateOrders(), loadWatchlist()]);
+          } catch (error) {
+            notice.textContent = error.message;
+            saveFlag.disabled = false;
+          }
+        });
+        actionCell.append(saveFlag);
+      });
+    }
+
+    async function loadWatchlist() {
+      const rows = await api('/api/delivery/flags');
+      watchlistTable.replaceChildren();
+      const header = watchlistTable.insertRow();
+      ['Order', 'Delay days', 'Avg review', 'Status', 'Note', 'Updated', 'Actions']
+        .forEach(label => {
+          const th = document.createElement('th');
+          th.textContent = label;
+          header.append(th);
+        });
+      if (!rows.length) {
+        const empty = watchlistTable.insertRow().insertCell();
+        empty.colSpan = 7;
+        empty.className = 'muted';
+        empty.textContent = 'Nothing saved yet.';
+        return;
+      }
+
+      rows.forEach(flag => {
+        const row = watchlistTable.insertRow();
+        cell(row, flag.order_id);
+        cell(row, flag.delay_days == null ? '–' : count(flag.delay_days));
+        cell(row, flag.review_score == null ? 'No review' : Number(flag.review_score).toFixed(2));
+        const statusCell = row.insertCell();
+        const status = document.createElement('select');
+        [['watching', 'Watching'], ['resolved', 'Resolved']].forEach(([value, label]) => {
+          status.add(new Option(label, value));
+        });
+        status.value = flag.status;
+        status.setAttribute('aria-label', 'Watchlist status');
+        statusCell.append(status);
+        const noteCell = row.insertCell();
+        const note = textInput(flag.note, 'Update note');
+        noteCell.append(note);
+        cell(row, flag.updated_at ? new Date(flag.updated_at).toLocaleDateString() : '–');
+        const actions = row.insertCell();
+        const saveNote = button('Save note', async () => {
+          saveNote.disabled = true;
+          try {
+            await api('/api/delivery/flags/' + encodeURIComponent(flag.order_id), {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ note: note.value })
+            });
+            notice.textContent = 'Note updated.';
+            await Promise.all([loadWatchlist(), loadLateOrders()]);
+          } catch (error) {
+            notice.textContent = error.message;
+            saveNote.disabled = false;
+          }
+        });
+        const remove = button('Delete', async () => {
+          if (!window.confirm('Remove this order from the watchlist?')) return;
+          remove.disabled = true;
+          try {
+            await api('/api/delivery/flags/' + encodeURIComponent(flag.order_id), { method: 'DELETE' });
+            notice.textContent = 'Watchlist entry deleted.';
+            await Promise.all([loadWatchlist(), loadLateOrders()]);
+          } catch (error) {
+            notice.textContent = error.message;
+            remove.disabled = false;
+          }
+        });
+        actions.append(saveNote, document.createTextNode(' '), remove);
+        status.onchange = async () => {
+          status.disabled = true;
+          try {
+            await api('/api/delivery/flags/' + encodeURIComponent(flag.order_id), {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ status: status.value })
+            });
+            notice.textContent = 'Watchlist status updated.';
+            await Promise.all([loadWatchlist(), loadLateOrders()]);
+          } catch (error) {
+            notice.textContent = error.message;
+            status.disabled = false;
+          }
+        };
+      });
+    }
+
+    async function loadAll() {
+      notice.textContent = '';
+      try {
+        await Promise.all([loadSummary(), loadLateOrders(), loadWatchlist()]);
+      } catch (error) {
+        notice.textContent = error.message;
+      }
+    }
+
+    async function reloadLateOrders() {
+      try {
+        await loadLateOrders();
+        notice.textContent = '';
+      } catch (error) {
+        notice.textContent = error.message;
+      }
+    }
+
+    lowReviewOnly.onchange = reloadLateOrders;
+    flaggedOnly.onchange = reloadLateOrders;
+    loadAll();
+  </script>
 </body>
 </html>

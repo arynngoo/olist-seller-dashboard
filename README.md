@@ -3,7 +3,7 @@
 For Olist sellers and marketplace managers: how is the store doing, and do late deliveries cost us good reviews?
 Built on the real Olist e-commerce data (about 100,000 orders, Brazil, Sept 2016 to Oct 2018) in SQL Server.
 
-*(Pitch, screenshot and video link go here.)*
+**🎥 Video demo:** https://drive.google.com/file/d/1Ql3gV3QpE_E3E_xGrH2Y3xy96IO0zF7J/view?usp=sharing
 
 ## Our rules
 

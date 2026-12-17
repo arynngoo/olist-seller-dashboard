@@ -77,6 +77,30 @@ at most 74 rows per chart and only draws them; there is no adding up in JavaScri
 
 The state filter re-runs the month and category queries for that state only. Hover any bar for its exact value.
 
+## Feature 2: Delivery & reviews, with saved flags (`delivery.html`)
+
+Compares on-time and late delivered orders: **62.4% of reviewed late orders got a low review (1–2 stars),
+vs 9.2% of on-time orders** (average score 2.27 vs 4.29). Below that, every late order is listed (longest
+delay first), and you can **flag** one with a note. Flags are **saved in the database** in
+`team12.dbo.team12_order_flags` (order_id, flag_status `watching`/`resolved`, note, created_at, updated_at),
+so they are still there after a refresh. Routes in `routes/delivery.js`:
+
+| Route | What it does |
+|---|---|
+| `GET /api/delivery/summary` | on-time vs. late: orders, reviewed orders, average score, low-review count and % |
+| `GET /api/delivery/late-orders?lowReview=&flaggedOnly=` | the late orders, with delay in days, score and saved flag |
+| `GET /api/delivery/flags` | the saved watchlist |
+| `POST /api/delivery/flags` | save a flag (only a late delivered order can be flagged) |
+| `PATCH` / `DELETE /api/delivery/flags/:orderId` | change a flag's status or note / remove it |
+
+**Check it by hand:** the page shows **6,534** late orders (3,979 of them with a low review). In SQL:
+
+```sql
+SELECT COUNT(*) FROM dbo.orders
+WHERE order_status = 'delivered' AND order_delivered_customer_date IS NOT NULL
+  AND CAST(order_delivered_customer_date AS date) > CAST(order_estimated_delivery_date AS date);
+```
+
 ## Run it
 
 On UW Wi-Fi or Husky OnNet VPN: copy `.env.example` to `.env`, fill in `SQL_DATABASE=olist`, `TEAM=team12` and the
@@ -85,7 +109,7 @@ SQL password from Canvas, then `npm install`, `npm run check`, `npm start`.
 | Part | Files | Owner |
 |---|---|---|
 | Feature 1: sales by category and state, dashboard | `routes/sales.js`, `public/sales.html`, `public/dashboard.html` | |
-| Feature 2: late deliveries vs. reviews, save feature | `routes/delivery.js`, `public/delivery.html` | |
+| Feature 2: late deliveries vs. reviews, save feature | `routes/delivery.js`, `public/delivery.html` | riwoo-kim |
 | Shared: connection, home page, look, number formatting | `db.js`, `server.js`, `public/index.html`, `public/style.css`, `public/format.js` | |
 
 Saved data goes in the `team12` database, in new tables whose names start with `team12_`.

@@ -1,5 +1,6 @@
 // Feature 2: late deliveries compared with low review scores, plus saved flags.
 // Served under /api/delivery/...; flags use only our existing team12 watchlist table.
+// Late = delivered on a later DAY than the estimate (README rule), so delay_days is whole days.
 const express = require('express');
 const { query } = require('../db');
 
@@ -79,7 +80,7 @@ router.get('/summary', handle(async () => {
     WITH review_scores AS (${REVIEW_SCORES}),
     delivered_orders AS (
       SELECT o.order_id,
-             CASE WHEN o.order_delivered_customer_date > o.order_estimated_delivery_date
+             CASE WHEN CAST(o.order_delivered_customer_date AS date) > CAST(o.order_estimated_delivery_date AS date)
                   THEN 'Late' ELSE 'On-time' END AS delivery_group,
              r.review_score,
              COALESCE(r.low_review, 0) AS low_review
@@ -108,8 +109,7 @@ router.get('/late-orders', handle(async req => {
   const r = await query(`
     WITH review_scores AS (${REVIEW_SCORES})
     SELECT o.order_id,
-           CAST(CEILING(DATEDIFF_BIG(SECOND, o.order_estimated_delivery_date,
-                                      o.order_delivered_customer_date) / 86400.0) AS INT) AS delay_days,
+           DATEDIFF(day, o.order_estimated_delivery_date, o.order_delivered_customer_date) AS delay_days,
            r.review_score,
            CAST(COALESCE(r.low_review, 0) AS BIT) AS low_review,
            f.flag_status,
@@ -120,7 +120,7 @@ router.get('/late-orders', handle(async req => {
     WHERE o.order_status = 'delivered'
       AND o.order_delivered_customer_date IS NOT NULL
       AND o.order_estimated_delivery_date IS NOT NULL
-      AND o.order_delivered_customer_date > o.order_estimated_delivery_date
+      AND CAST(o.order_delivered_customer_date AS date) > CAST(o.order_estimated_delivery_date AS date)
       AND (@lowReview = 0 OR COALESCE(r.low_review, 0) = 1)
       AND (@flaggedOnly = 0 OR f.order_id IS NOT NULL)
     ORDER BY delay_days DESC, o.order_delivered_customer_date DESC, o.order_id`,
@@ -137,8 +137,7 @@ router.get('/flags', handle(async () => {
            f.note,
            f.created_at,
            f.updated_at,
-           CAST(CEILING(DATEDIFF_BIG(SECOND, o.order_estimated_delivery_date,
-                                      o.order_delivered_customer_date) / 86400.0) AS INT) AS delay_days,
+           DATEDIFF(day, o.order_estimated_delivery_date, o.order_delivered_customer_date) AS delay_days,
            r.review_score
     FROM ${FLAGS_TABLE} AS f
     LEFT JOIN olist.dbo.orders AS o ON o.order_id = f.order_id
@@ -163,7 +162,7 @@ router.post('/flags', handle(async req => {
         AND order_status = 'delivered'
         AND order_delivered_customer_date IS NOT NULL
         AND order_estimated_delivery_date IS NOT NULL
-        AND order_delivered_customer_date > order_estimated_delivery_date
+        AND CAST(order_delivered_customer_date AS date) > CAST(order_estimated_delivery_date AS date)
     ) AS source
     ON target.order_id = source.order_id
     WHEN MATCHED THEN

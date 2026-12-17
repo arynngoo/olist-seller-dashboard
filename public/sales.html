@@ -9,12 +9,88 @@
 <body>
   <header>
     <a class="brand" href="/">Olist Seller Dashboard</a>
-    <nav><a href="sales.html">Sales</a><a href="delivery.html">Delivery &amp; reviews</a></nav>
+    <nav><a href="sales.html">Sales</a><a href="dashboard.html">Dashboard</a><a href="delivery.html">Delivery &amp; reviews</a></nav>
   </header>
   <main>
     <h1>Sales overview</h1>
-    <!-- Feature 1 goes here: sales by product category and by customer state. -->
-    <p class="muted">Coming soon.</p>
+    <p class="muted">Sales = item prices without shipping; canceled and unavailable orders are left out.
+      Click a category or a state to filter by it.</p>
+
+    <div class="filters">
+      <label>Customer state <select id="state"><option value="">All states</option></select></label>
+      <label>Category <select id="category"><option value="">All categories</option></select></label>
+      <button id="clear" type="button">Clear filters</button>
+    </div>
+
+    <div class="tiles" id="tiles"></div>
+
+    <div class="stack">
+      <section class="card">
+        <h2>By product category</h2>
+        <div class="scroll"><table id="byCategory"></table></div>
+      </section>
+      <section class="card">
+        <h2>By customer state</h2>
+        <div class="scroll"><table id="byState"></table></div>
+      </section>
+    </div>
   </main>
+
+  <script src="format.js"></script>
+  <script>
+    const stateBox = document.getElementById('state');
+    const categoryBox = document.getElementById('category');
+
+    // Fill the two dropdowns once, from the unfiltered lists.
+    async function fillDropdowns() {
+      const [cats, states] = await Promise.all([getJSON('/api/sales/by-category'), getJSON('/api/sales/by-state')]);
+      cats.map(c => c.category).sort().forEach(c => categoryBox.add(new Option(c.replace(/_/g, ' '), c)));
+      states.map(s => s.state).sort().forEach(s => stateBox.add(new Option(s, s)));
+    }
+
+    // Ask the server for the numbers with the current filters, and draw them.
+    async function load() {
+      const params = new URLSearchParams({ state: stateBox.value, category: categoryBox.value });
+      document.getElementById('tiles').innerHTML = '<p class="muted">Loading…</p>';
+      const [summary, cats, states] = await Promise.all([
+        getJSON('/api/sales/summary?' + params),
+        getJSON('/api/sales/by-category?' + params),
+        getJSON('/api/sales/by-state?' + params),
+      ]);
+      if (summary.error) { document.getElementById('tiles').textContent = summary.error; return; }
+
+      document.getElementById('tiles').innerHTML = [
+        tile('Sales', money(summary.sales)),
+        tile('Orders', count(summary.orders)),
+        tile('Average order', money(summary.avg_order_value)),
+        tile('Customers', count(summary.customers)),
+      ].join('');
+
+      drawTable('byCategory', cats, ['Category', 'Sales', 'Orders', 'Avg item price'],
+        r => [r.category.replace(/_/g, ' '), money(r.sales), count(r.orders), money(r.avg_item_price)],
+        r => { categoryBox.value = r.category; load(); });
+      drawTable('byState', states, ['State', 'Sales', 'Orders', 'Avg order'],
+        r => [r.state, money(r.sales), count(r.orders), money(r.avg_order_value)],
+        r => { stateBox.value = r.state; load(); });
+    }
+
+    // Build a table: one header row, then one clickable row per result.
+    function drawTable(id, rows, headers, cells, onClick) {
+      const table = document.getElementById(id);
+      table.innerHTML = '<tr>' + headers.map(h => `<th>${h}</th>`).join('') + '</tr>';
+      if (rows.length === 0) table.innerHTML += `<tr><td colspan="${headers.length}" class="muted">No sales.</td></tr>`;
+      rows.forEach(r => {
+        const tr = table.insertRow();
+        cells(r).forEach(text => { tr.insertCell().textContent = text; });
+        tr.className = 'clickable';
+        tr.onclick = () => onClick(r);
+      });
+    }
+
+    stateBox.onchange = load;
+    categoryBox.onchange = load;
+    document.getElementById('clear').onclick = () => { stateBox.value = ''; categoryBox.value = ''; load(); };
+    fillDropdowns().then(load);
+  </script>
 </body>
 </html>

@@ -38,6 +38,45 @@ Every page uses these definitions. If you write a query, copy the SQL from this 
 `portateis_cozinha_e_preparadores_de_alimentos`) have no English name; 547 orders have more than one review,
 and 202 of those have different scores; 8 orders are marked delivered but have no delivery date.
 
+## Feature 1: Sales overview (`sales.html`)
+
+Pick a customer state and/or a category (or click a row) to see total sales, orders, average order value and
+customers, plus a table of sales by category and one by state. Every number comes from one SQL query in
+`routes/sales.js`, filtered with parameters (`@state`, `@category`) and summed with `GROUP BY` in SQL Server:
+
+| Route | What it returns |
+|---|---|
+| `GET /api/sales/summary?state=&category=` | totals: sales, orders, items, customers, average order value |
+| `GET /api/sales/by-category?state=` | one row per category: sales, orders, items, average item price |
+| `GET /api/sales/by-state?category=` | one row per customer state: sales, orders, customers, average order value |
+
+**Check it by hand:** with no filters the page shows sales **R$ 13,494,400.74** and **98,199** orders, the same
+as the table above. Then pick state SP: sales should be **R$ 5,163,867.22** from **41,125** orders. In SQL:
+
+```sql
+SELECT ROUND(SUM(i.price), 2) AS sales, COUNT(DISTINCT o.order_id) AS orders
+FROM dbo.order_items i
+JOIN dbo.orders o    ON o.order_id = i.order_id
+JOIN dbo.customers c ON c.customer_id = o.customer_id
+WHERE o.order_status NOT IN ('canceled', 'unavailable') AND c.customer_state = 'SP';
+```
+
+Note: one order can hold items from two categories, so the category rows' order counts add up to a bit more than
+98,199. Sales add up exactly (each item is in one category); the 27 states add up to exactly R$ 13,494,400.74.
+
+## Database challenge: dashboard (`dashboard.html`)
+
+Three charts and three number tiles, each fed by an aggregate SQL query (`SUM`, `COUNT(DISTINCT ...)`,
+`GROUP BY` month, category or state) that SQL Server runs over about 112,000 order items. The browser gets back
+at most 74 rows per chart and only draws them; there is no adding up in JavaScript.
+
+- **Sales per month** (`GET /api/sales/monthly`): Jan 2017 to Aug 2018. The biggest month is November 2017
+  (Black Friday). Sept–Dec 2016 and Sept 2018 are left off the chart because they hold only about 300 orders.
+- **Top 10 categories by sales** (`/api/sales/by-category`)
+- **Sales by customer state** (`/api/sales/by-state`): São Paulo (SP) alone is 38% of all sales.
+
+The state filter re-runs the month and category queries for that state only. Hover any bar for its exact value.
+
 ## Run it
 
 On UW Wi-Fi or Husky OnNet VPN: copy `.env.example` to `.env`, fill in `SQL_DATABASE=olist`, `TEAM=team12` and the
@@ -45,9 +84,9 @@ SQL password from Canvas, then `npm install`, `npm run check`, `npm start`.
 
 | Part | Files | Owner |
 |---|---|---|
-| Feature 1: sales by category and state, dashboard | `routes/sales.js`, `public/sales.html` | |
+| Feature 1: sales by category and state, dashboard | `routes/sales.js`, `public/sales.html`, `public/dashboard.html` | |
 | Feature 2: late deliveries vs. reviews, save feature | `routes/delivery.js`, `public/delivery.html` | |
-| Shared: connection, home page | `db.js`, `server.js`, `public/index.html`, `public/style.css` | |
+| Shared: connection, home page, look, number formatting | `db.js`, `server.js`, `public/index.html`, `public/style.css`, `public/format.js` | |
 
 Saved data goes in the `team12` database, in new tables whose names start with `team12_`.
 Don't change the five tables already there (`sellers`, `products`, `order_items_big`, `stock`, `purchase`).

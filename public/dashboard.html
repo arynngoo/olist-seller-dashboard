@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sales dashboard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">Olist Seller Dashboard</a>
+    <nav><a href="sales.html">Sales</a><a href="dashboard.html">Dashboard</a><a href="delivery.html">Delivery &amp; reviews</a></nav>
+  </header>
+  <main>
+    <h1>Sales dashboard</h1>
+    <p class="muted">Every chart is one SQL query with GROUP BY, run by SQL Server over about 112,000 order items.
+      The page only draws the rows it gets back. Hover a bar to see its exact number.</p>
+
+    <div class="filters">
+      <label>Customer state <select id="state"><option value="">All states</option></select></label>
+    </div>
+
+    <div class="tiles" id="tiles"></div>
+
+    <section class="card chart">
+      <h2>Sales per month</h2>
+      <div class="columns" id="monthly"></div>
+      <div class="col-labels" id="monthLabels"></div>
+      <p class="caption">January 2017 to August 2018. Left out: Sept–Dec 2016 and Sept 2018, which have only about 300
+        orders in total (the data starts and ends there).</p>
+    </section>
+
+    <div class="two-col" style="margin-top:20px">
+      <section class="card chart">
+        <h2>Top 10 categories by sales</h2>
+        <div id="topCategories"></div>
+      </section>
+      <section class="card chart">
+        <h2>Sales by customer state</h2>
+        <div id="states"></div>
+      </section>
+    </div>
+
+    <details class="card" style="margin-top:20px">
+      <summary><strong>The SQL behind these charts</strong></summary>
+      <pre>-- Sales per month (the other charts GROUP BY category or state instead)
+SELECT CONVERT(char(7), o.order_purchase_timestamp, 126) AS month,
+       ROUND(SUM(i.price), 2)      AS sales,
+       COUNT(DISTINCT o.order_id)  AS orders
+FROM dbo.order_items i
+JOIN dbo.orders o    ON o.order_id = i.order_id
+JOIN dbo.customers c ON c.customer_id = o.customer_id
+WHERE o.order_status NOT IN ('canceled', 'unavailable')
+  AND (@state = '' OR c.customer_state = @state)
+GROUP BY CONVERT(char(7), o.order_purchase_timestamp, 126)
+ORDER BY month;</pre>
+    </details>
+  </main>
+
+  <script src="format.js"></script>
+  <script>
+    const stateBox = document.getElementById('state');
+
+    // Horizontal bars: one row per item, bar length relative to the biggest value.
+    function drawBars(id, rows, nameOf) {
+      const max = Math.max(...rows.map(r => r.sales), 1);
+      document.getElementById(id).innerHTML = rows.map(r => `
+        <div class="hbar" title="${nameOf(r)}: ${money(r.sales)} from ${count(r.orders)} orders">
+          <span class="name">${nameOf(r)}</span>
+          <span class="track"><div class="fill" style="width:${(100 * r.sales / max).toFixed(1)}%"></div></span>
+          <span class="val">${shortMoney(r.sales)}</span>
+        </div>`).join('') || '<p class="muted">No sales.</p>';
+    }
+
+    // Columns: one per month, height relative to the biggest month. Label every 3rd month.
+    function drawMonths(rows) {
+      rows = rows.filter(r => r.month >= '2017-01' && r.month <= '2018-08');
+      const max = Math.max(...rows.map(r => r.sales), 1);
+      document.getElementById('monthly').innerHTML = rows.map(r =>
+        `<div class="col" style="height:${(100 * r.sales / max).toFixed(1)}%"
+              title="${r.month}: ${money(r.sales)} from ${count(r.orders)} orders"></div>`).join('');
+      document.getElementById('monthLabels').innerHTML = rows.map((r, n) =>
+        `<span>${n % 3 === 0 ? r.month : ''}</span>`).join('');
+    }
+
+    async function load() {
+      const params = new URLSearchParams({ state: stateBox.value });
+      const [summary, monthly, cats, states] = await Promise.all([
+        getJSON('/api/sales/summary?' + params),
+        getJSON('/api/sales/monthly?' + params),
+        getJSON('/api/sales/by-category?' + params),
+        getJSON('/api/sales/by-state'), // always all states, so you can compare
+      ]);
+      if (summary.error) { document.getElementById('tiles').textContent = summary.error; return; }
+      document.getElementById('tiles').innerHTML = [
+        tile('Sales', money(summary.sales)),
+        tile('Orders', count(summary.orders)),
+        tile('Average order', money(summary.avg_order_value)),
+      ].join('');
+      drawMonths(monthly);
+      drawBars('topCategories', cats.slice(0, 10), r => r.category.replace(/_/g, ' '));
+      drawBars('states', states, r => r.state);
+      if (stateBox.options.length === 1) states.map(s => s.state).sort().forEach(s => stateBox.add(new Option(s, s)));
+    }
+
+    stateBox.onchange = load;
+    load();
+  </script>
+</body>
+</html>

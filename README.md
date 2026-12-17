@@ -1,3 +1,61 @@
+# Olist Seller Dashboard (INFO 430, team12)
+
+For Olist sellers and marketplace managers: how is the store doing, and do late deliveries cost us good reviews?
+Built on the real Olist e-commerce data (about 100,000 orders, Brazil, Sept 2016 to Oct 2018) in SQL Server.
+
+*(Pitch, screenshot and video link go here.)*
+
+## Our rules
+
+Every page uses these definitions. If you write a query, copy the SQL from this table so our numbers agree.
+
+| Term | What it means | SQL |
+|---|---|---|
+| **Sales** | Sum of the item prices. Shipping (`freight_value`) is **not** included. Canceled and unavailable orders don't count. | `SUM(i.price)` from `dbo.order_items i` joined to `dbo.orders o`, `WHERE o.order_status NOT IN ('canceled','unavailable')` |
+| **Number of orders** | Each order counted once, even if it has several items. | `COUNT(DISTINCT o.order_id)` (never `COUNT(*)` after joining `order_items`) |
+| **Delivered order** | Status is delivered **and** it has a delivery date. Only these can be late or on time. | `o.order_status = 'delivered' AND o.order_delivered_customer_date IS NOT NULL` |
+| **Late** | A delivered order that arrived on a **later day** than the estimated date. Same day counts as on time (the estimate has no time of day). | `CAST(o.order_delivered_customer_date AS date) > CAST(o.order_estimated_delivery_date AS date)` |
+| **Not delivered** | Every other order (shipped, canceled, processing, …). Left out of late vs. on time, shown separately if needed. | `NOT (` the delivered rule `)` |
+| **Review score of an order** | Some orders have more than one review, so we use the **average** of that order's reviews. | `SELECT order_id, AVG(CAST(review_score AS float)) AS score FROM dbo.reviews GROUP BY order_id` |
+| **Low review** | Average score of **2 or less** (1 or 2 stars). | `score <= 2` |
+| **Category** | The English name. If there is no translation, the Portuguese name; if there is no category at all, `unknown`. | `COALESCE(t.product_category_name_english, p.product_category_name, 'unknown')` with `LEFT JOIN dbo.category_translation t` |
+| **Customer state** | The state of the customer who placed the order. | `dbo.orders o JOIN dbo.customers c ON c.customer_id = o.customer_id`, then `c.customer_state` |
+| **Number of customers** | Real people, not order accounts (`customer_id` is new for every order). | `COUNT(DISTINCT c.customer_unique_id)` |
+
+**Numbers to check against** (whole database, these rules):
+
+| What | Number |
+|---|---|
+| Total sales | R$ 13,494,400.74 across 98,199 orders (shipping, not included: R$ 2,245,816.19) |
+| Delivered orders | 96,470 (2,971 orders are not delivered) |
+| Late orders | 6,534 (6.8% of delivered) |
+| Orders with a low review | 14,449 of 98,673 reviewed orders |
+| Low reviews among late orders | 62.4% (3,979 of 6,381 reviewed late orders) |
+| Low reviews among on-time orders | 9.2% (8,257 of 89,443 reviewed on-time orders) |
+| Customers | 96,096 people (99,441 customer_ids) |
+
+**Data quirks we found:** 610 products (1,603 order items) have no category; 2 categories (`pc_gamer`,
+`portateis_cozinha_e_preparadores_de_alimentos`) have no English name; 547 orders have more than one review,
+and 202 of those have different scores; 8 orders are marked delivered but have no delivery date.
+
+## Run it
+
+On UW Wi-Fi or Husky OnNet VPN: copy `.env.example` to `.env`, fill in `SQL_DATABASE=olist`, `TEAM=team12` and the
+SQL password from Canvas, then `npm install`, `npm run check`, `npm start`.
+
+| Part | Files | Owner |
+|---|---|---|
+| Feature 1: sales by category and state, dashboard | `routes/sales.js`, `public/sales.html` | |
+| Feature 2: late deliveries vs. reviews, save feature | `routes/delivery.js`, `public/delivery.html` | |
+| Shared: connection, home page | `db.js`, `server.js`, `public/index.html`, `public/style.css` | |
+
+Saved data goes in the `team12` database, in new tables whose names start with `team12_`.
+Don't change the five tables already there (`sellers`, `products`, `order_items_big`, `stock`, `purchase`).
+
+---
+
+*Below: the original class starter instructions.*
+
 # Your app on real data
 
 Build a working web app on 5,500 real Airbnb listings (photos, prices, reviews, neighborhoods).
